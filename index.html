@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Картки до НМТ</title>
+<meta name="claude:search" content="Навчальні картки для підготовки до НМТ: фото замків, ікон і картин з назвами. Є режим «Вчити» з перевертанням карток і тест з варіантами відповідей, серія правильних відповідей, рекорди й розбір помилок. Схоже на Quizlet.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef2f7;--fg:#18202b;--box:#fff;--line:#d5dce6;--accent:#2d5bff;--hot:#e86a00;--ok:#b5ebb5;--bad:#f6b3b3;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151d;--fg:#e9eef5;--box:#1a222d;--line:#2c3746;--accent:#5072ff;--hot:#ffa040}}
+:root[data-theme="dark"]{--bg:#10151d;--fg:#e9eef5;--box:#1a222d;--line:#2c3746;--accent:#5072ff;--hot:#ffa040}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;max-width:640px;margin:0 auto;padding:14px}
+h1{margin:4px 0 10px}
+.box{background:var(--box);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+input,select,button{font:inherit;padding:11px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:10px}
+input,select{border:1px solid var(--line);background:var(--box);color:var(--fg)}
+button{background:var(--accent);color:#fff;border:0}
+.row{display:flex;gap:8px}
+.row input{flex:1}
+.row button{width:auto}
+nav{display:flex;gap:6px;margin:10px 0}
+nav button{flex:1;background:var(--box);color:var(--fg);border:1px solid var(--line)}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+img{max-width:100%;border-radius:10px}
+.q{width:100%;max-height:320px;object-fit:contain}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.opts button{background:var(--box);color:var(--fg);border:2px solid var(--line)}
+.opts button:disabled{color:var(--fg);opacity:1}
+.opts button.ok{background:var(--ok);color:#000;border-color:#3aa63a}
+.opts button.bad{background:var(--bad);color:#000;border-color:#d04545}
+.opts img{width:100%;height:110px;object-fit:cover}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar div{height:100%;background:var(--accent)}
+.hot{color:var(--hot);font-weight:700}
+.flash{min-height:280px;display:grid;place-items:center;background:var(--box);border:2px solid var(--line);border-radius:16px;padding:12px;text-align:center;cursor:pointer;animation:pop .2s}
+.flash h2{font-size:28px}
+@keyframes pop{from{transform:scale(.97)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}}
+.mini{display:inline-block;width:30%;margin:1%;font-size:12px;text-align:center;vertical-align:top}
+.mini button{width:auto;padding:2px 10px;background:none;color:var(--hot)}
+.res{display:flex;gap:10px;align-items:center;margin:8px 0;padding:6px;border-radius:10px}
+.res img{width:80px}
+.res.yes{background:var(--ok);color:#000}
+.res.no{background:var(--bad);color:#000}
+</style>
+</head>
+<body>
+<h1>🏰 Картки до НМТ</h1>
+
+<div class="box">
+<select id="testSel" onchange="pick()"></select>
+<div class="row">
+<input type="text" id="newTest" placeholder="Новий тест, наприклад Замки">
+<button onclick="createTest()">Створити</button>
+</div>
+<p id="msg"></p>
+</div>
+
+<nav>
+<button id="tabCards" onclick="tab('Cards')">Картки</button>
+<button id="tabLearn" onclick="tab('Learn')">Вчити</button>
+<button id="tabTest" onclick="tab('Test')">Тест</button>
+</nav>
+
+<div id="pageCards">
+<div class="box">
+<h3>Додай картку</h3>
+<input type="file" id="file" accept="image/*">
+<input type="text" id="nameInp" placeholder="Назва, наприклад Олеський замок">
+<button onclick="add()">Додати</button>
+</div>
+<div class="box">
+<h3>Картки в тесті: <span id="count">0</span></h3>
+<div id="list"></div>
+</div>
+</div>
+
+<div id="pageLearn">
+<div id="learnBox"></div>
+</div>
+
+<div id="pageTest">
+<div class="box">
+<p id="record"></p>
+<select id="modeSel">
+<option value="img">Показати фото, обрати назву</option>
+<option value="name">Показати назву, обрати фото</option>
+</select>
+<button onclick="start()">Почати тест</button>
+</div>
+<div id="quiz"></div>
+</div>
+
+<script>
+let tests = {}, best = {};
+try { tests = JSON.parse(localStorage.getItem('tests')) || {}; } catch (e) {}
+try { best = JSON.parse(localStorage.getItem('best')) || {}; } catch (e) {}
+if (!Object.keys(tests).length) tests['Мій тест'] = [];
+let cards = [], cur = '', mode = 'img';
+let order = [], i = 0, score = 0, streak = 0, maxStreak = 0, answers = [];
+let deck = [], li = 0, flipped = false;
+
+const shuffle = a => [...a].sort(() => Math.random() - 0.5);
+
+function el(tag, parent, text) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+
+function save() {
+  try {
+    localStorage.setItem('tests', JSON.stringify(tests));
+    localStorage.setItem('best', JSON.stringify(best));
+  } catch (e) { msg.textContent = 'Не вдалося зберегти. Відкрий сайт у браузері, а не в перегляді файлів.'; }
+}
+
+function tab(n) {
+  ['Cards', 'Learn', 'Test'].forEach(t => {
+    document.getElementById('page' + t).hidden = t !== n;
+    document.getElementById('tab' + t).className = t === n ? 'on' : '';
+  });
+  if (n === 'Learn') learn();
+}
+
+function fillTests() {
+  testSel.innerHTML = '';
+  Object.keys(tests).forEach(n => { el('option', testSel, n).value = n; });
+  testSel.value = cur;
+  pick();
+}
+
+function pick() {
+  cur = testSel.value;
+  cards = tests[cur];
+  quiz.innerHTML = '';
+  record.textContent = best[cur] == null ? 'Рекорду ще немає' : 'Рекорд: ' + best[cur] + '%';
+  drawList();
+  learn();
+}
+
+function createTest() {
+  const n = newTest.value.trim();
+  if (!n || tests[n]) { msg.textContent = 'Впиши нову назву тесту.'; return; }
+  tests[n] = [];
+  save();
+  newTest.value = '';
+  msg.textContent = '';
+  cur = n;
+  fillTests();
+}
+
+function shrink(f, done) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 400 / img.width);
+      const c = document.createElement('canvas');
+      c.width = img.width * k;
+      c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      done(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+}
+
+function add() {
+  const f = file.files[0], n = nameInp.value.trim();
+  if (!f || !n) { msg.textContent = 'Обери фото і впиши назву.'; return; }
+  shrink(f, data => {
+    cards.push({ name: n, img: data });
+    save();
+    file.value = '';
+    nameInp.value = '';
+    msg.textContent = 'Картку додано.';
+    drawList();
+  });
+}
+
+function drawList() {
+  count.textContent = cards.length;
+  list.innerHTML = '';
+  cards.forEach((c, k) => {
+    const d = el('div', list);
+    d.className = 'mini';
+    el('img', d).src = c.img;
+    el('div', d, c.name);
+    el('button', d, '✕').onclick = () => { cards.splice(k, 1); save(); drawList(); };
+  });
+}
+
+function learn() {
+  deck = shuffle(cards);
+  li = 0;
+  flipped = false;
+  drawLearn();
+}
+
+function drawLearn() {
+  learnBox.innerHTML = '';
+  if (!deck.length) { el('p', learnBox, 'У цьому тесті ще немає карток.'); return; }
+  const c = deck[li];
+  const card = el('div', learnBox);
+  card.className = 'flash';
+  if (flipped) el('h2', card, c.name);
+  else el('img', card).src = c.img;
+  card.onclick = () => { flipped = !flipped; drawLearn(); };
+  el('p', learnBox, 'Картка ' + (li + 1) + ' з ' + deck.length + '. Торкнись, щоб побачити назву.');
+  const r = el('div', learnBox);
+  r.className = 'row';
+  el('button', r, 'Назад').onclick = () => { li = (li - 1 + deck.length) % deck.length; flipped = false; drawLearn(); };
+  el('button', r, 'Далі').onclick = () => { li = (li + 1) % deck.length; flipped = false; drawLearn(); };
+}
+
+function start() {
+  if (cards.length < 4) { quiz.textContent = 'Для тесту потрібно мінімум 4 картки.'; return; }
+  mode = modeSel.value;
+  order = shuffle(cards);
+  i = 0;
+  score = 0;
+  streak = 0;
+  maxStreak = 0;
+  answers = [];
+  ask();
+}
+
+function ask() {
+  quiz.innerHTML = '';
+  if (i >= order.length) { finish(); return; }
+  const right = order[i];
+  const opts = shuffle([right, ...shuffle(cards.filter(c => c !== right)).slice(0, 3)]);
+  const bar = el('div', quiz);
+  bar.className = 'bar';
+  el('div', bar).style.width = (i / order.length * 100) + '%';
+  const info = el('p', quiz, 'Питання ' + (i + 1) + ' з ' + order.length + '.  ');
+  el('span', info, '🔥 серія: ' + streak).className = 'hot';
+  if (mode === 'img') {
+    const q = el('img', quiz);
+    q.className = 'q';
+    q.src = right.img;
+  } else el('h2', quiz, right.name);
+  const box = el('div', quiz);
+  box.className = 'opts';
+  opts.forEach(o => {
+    const b = el('button', box);
+    if (mode === 'img') b.textContent = o.name;
+    else el('img', b).src = o.img;
+    b.onclick = () => {
+      answers.push({ card: right, chosen: o });
+      if (o === right) { score++; streak++; maxStreak = Math.max(maxStreak, streak); }
+      else streak = 0;
+      [...box.children].forEach((x, k) => {
+        x.disabled = true;
+        if (opts[k] === right) x.className = 'ok';
+        else if (opts[k] === o) x.className = 'bad';
+      });
+      el('p', quiz, o === right ? 'Правильно!' : 'Правильна відповідь: ' + right.name);
+      el('button', quiz, i + 1 < order.length ? 'Далі' : 'Результат').onclick = () => { i++; ask(); };
+    };
+  });
+}
+
+function finish() {
+  const pct = Math.round(score / order.length * 100);
+  const isRecord = best[cur] == null || pct > best[cur];
+  if (isRecord) { best[cur] = pct; save(); }
+  record.textContent = 'Рекорд: ' + best[cur] + '%';
+  el('h2', quiz, score + ' з ' + order.length + ' (' + pct + '%)');
+  el('p', quiz, (isRecord ? 'Новий рекорд! ' : '') + 'Найдовша серія: ' + maxStreak + '. '
+    + (pct === 100 ? 'Бездоганно!' : pct >= 70 ? 'Добре, ще трохи!' : 'Повтори картки в розділі «Вчити».'));
+  answers.forEach(a => {
+    const ok = a.chosen === a.card;
+    const d = el('div', quiz);
+    d.className = 'res ' + (ok ? 'yes' : 'no');
+    el('img', d).src = a.card.img;
+    const t = el('div', d);
+    el('div', t, (ok ? '✅ ' : '❌ ') + a.card.name);
+    if (!ok) el('div', t, 'Ти обрав: ' + a.chosen.name);
+  });
+  el('button', quiz, 'Пройти ще раз').onclick = start;
+}
+
+cur = Object.keys(tests)[0];
+fillTests();
+tab('Cards');
+</script>
+</body>
+</html>
